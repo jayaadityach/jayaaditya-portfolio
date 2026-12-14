@@ -4,17 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>(function(){
- // low / mid / high: memory, cores, touch, data saver… then a live smoothness check can step it down
+ // low / mid / high from the hardware, then the real frame rate keeps the final say
  var n=navigator,m=n.deviceMemory||0,c=n.hardwareConcurrency||0,co=matchMedia('(pointer:coarse)').matches,sd=!!(n.connection&&n.connection.saveData),w=Math.min(screen.width,screen.height);
  var t='hi';
  if(co||(m&&m<=4)||(c&&c<=4))t='mid';
  if(sd||(m&&m<=2)||(c&&c<=2)||(co&&((m&&m<=3)||(c&&c<=4)||w<=360)))t='lo';
+ var R={lo:0,mid:1,hi:2},K=['lo','mid','hi'];
+ // a device that struggled before starts on the lighter tier (remembered for a week)
+ try{var sv=JSON.parse(localStorage.getItem('perfTier')||'null');if(sv&&Date.now()-sv.at<6048e5&&R[sv.t]<R[t])t=sv.t}catch(e){}
  var P=window.PERF={};
- P.set=function(x){P.tier=x;P.lo=x==='lo';P.hi=x==='hi';P.touch=co;P.lite=x==='lo'||co;P.dpr=Math.min(window.devicePixelRatio||1,x==='lo'?1:x==='mid'?1.5:2);document.documentElement.dataset.perf=x};
+ // full-screen effects render to a fixed pixel budget, so a big 1080p+ screen doesn't cost more
+ var BUD={lo:7e5,mid:1.4e6,hi:4e6};
+ P.calc=function(){var a=Math.max(1,innerWidth*innerHeight),cap=Math.sqrt(BUD[P.tier]/a);P.dpr=Math.max(.6,Math.min(window.devicePixelRatio||1,P.tier==='lo'?1:P.tier==='mid'?1.5:2,cap))};
+ P.set=function(x){P.tier=x;P.lo=x==='lo';P.hi=x==='hi';P.touch=co;P.lite=x==='lo'||co;P.calc();document.documentElement.dataset.perf=x};
  P.set(t);
- // watch real frame rate for a few seconds after load; if it's struggling, drop a tier
- addEventListener('load',function(){setTimeout(function(){var f=0,t0=performance.now();(function k(){f++;var d=performance.now()-t0;if(d<2500)requestAnimationFrame(k);else{var fps=f*1000/d;
-  if(fps<40&&P.tier!=='lo'){P.set(P.tier==='hi'?'mid':'lo');dispatchEvent(new Event('resize'));dispatchEvent(new Event('perfchange'))}}})()},1200)});
+ addEventListener('resize',function(){P.calc()},true);
+ P.down=function(){var i=R[P.tier];if(!i)return false;P.set(K[i-1]);try{localStorage.setItem('perfTier',JSON.stringify({t:P.tier,at:Date.now()}))}catch(e){}
+  dispatchEvent(new Event('resize'));dispatchEvent(new Event('perfchange'));return true};
+ // keep an eye on smoothness: two slow checks in a row drop a tier (all the way to low if needed)
+ var slow=0;
+ function watch(){if(document.hidden){setTimeout(watch,3000);return}var f=0,t0=performance.now();
+  (function k(){f++;var d=performance.now()-t0;if(d<2000)requestAnimationFrame(k);else{var fps=f*1000/d;
+   if(fps<30){slow=0;P.down()}else if(fps<42){slow++;if(slow>=2){slow=0;P.down()}}else slow=0;
+   if(P.tier!=='lo'||slow)setTimeout(watch,2500)}})()}
+ addEventListener('load',function(){setTimeout(watch,800)});
 })()</script>
 
 <title>Jayaaditya — 3D Animation & VFX</title>
@@ -29,7 +42,7 @@ html{scroll-behavior:smooth;scroll-padding-top:env(safe-area-inset-top,0px)}
 *{box-sizing:border-box}
 body{margin:0;background:#ffffff;color:var(--fg);font-family:'Space Grotesk',system-ui,sans-serif;overflow-x:hidden}
 a{color:inherit;text-decoration:none}
-#bg{position:fixed;inset:0;z-index:0;pointer-events:none}
+#bg{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 #bar{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));z-index:50}
 .cur{position:fixed;width:14px;height:14px;border:2px solid var(--acc);border-radius:50%;pointer-events:none;z-index:60;transform:translate(-50%,-50%);transition:width .2s,height .2s,background .2s;mix-blend-mode:difference}
 .cur.big{width:56px;height:56px;background:color-mix(in srgb,var(--acc) 16%,transparent)}
@@ -682,6 +695,11 @@ body.dcur-on #cur{opacity:0!important}
 .pr-v.ctp .ctp-b{white-space:nowrap}
 @media(max-width:600px){.pr-v.ctp .ctp-b{gap:10px;padding:8px 16px 8px 8px;font-size:11px}.pr-v.ctp .ctp-b span{width:36px;height:36px}}
 /* performance tiers */
+html:not([data-perf=hi]) h1::before,html:not([data-perf=hi]) h1::after{display:none}
+html:not([data-perf=hi]) .cur{mix-blend-mode:normal}
+[data-perf=lo] .ac-net{display:none}
+[data-perf=lo] .bgt{display:none}
+[data-perf=lo] .o .ddi{filter:none}
 html:not([data-perf=hi]) .o .ddi,html:not([data-perf=hi]) .bub{filter:none}
 html:not([data-perf=hi]) .bgt{filter:none;opacity:.55}
 html:not([data-perf=hi]) .o{filter:none!important}
@@ -905,6 +923,8 @@ function step(){
  bullets=bullets.filter(b=>b.len>0);
 }
 function drawFx(){
+ if(!(flash>0||bullets.length||parts.length||rings.length)){if(fxc.style.display!=='none'){gx.clearRect(0,0,FW,FH);fxc.style.display='none'}return}
+ if(fxc.style.display==='none')fxc.style.display='';
  gx.clearRect(0,0,FW,FH);gx.lineCap='round';
  if(flash>0){const k=6-flash;gx.globalAlpha=flash/6;gx.fillStyle='#111111';gx.beginPath();gx.arc(fo.x,fo.y,10+k*9,0,7);gx.fill();gx.fillStyle='#b3120b';gx.beginPath();gx.arc(fo.x,fo.y,5+k*4,0,7);gx.fill();flash--}
  for(const b of bullets){
@@ -993,8 +1013,9 @@ hero.addEventListener('pointerdown',e=>{if(e.button>0)return;const a=e.target.cl
 hero.addEventListener('pointerenter',()=>{cur.style.opacity=0;xh.classList.add('on')});
 hero.addEventListener('pointerleave',()=>{cur.style.opacity=1;xh.classList.remove('on')});
 
-function tick(){
- if(document.hidden||document.body.dataset.view!=='home'||document.body.classList.contains('lyr')){requestAnimationFrame(tick);return}
+addEventListener('perfchange',()=>{if(!PERF.hi){objs.forEach(o=>o.el.style.filter='');nm.style.filter=''}if(PERF.lo)for(let k=objs.length-1;k>=0;k--){const o=objs[k];if(!DD[o.t]&&k%3){o.el.remove();objs.splice(k,1)}}});
+let tkf=0;function tick(){
+ if(document.hidden||document.body.dataset.view!=='home'||document.body.classList.contains('lyr')||(PERF.lo&&(tkf++&1))){requestAnimationFrame(tick);return}
  const W=hero.clientWidth,H=hero.clientHeight;
  step();drawFx();bubTick(performance.now());btnTick(performance.now());if(mx>-900)xh.style.transform=`translate(${mx}px,${my}px)`;
  nx+=(tx-nx)*.06;ny+=(ty-ny)*.06;focus+=(tf-focus)*.06;
@@ -1053,15 +1074,15 @@ $$('.mag').forEach(b=>{b.addEventListener('pointermove',e=>{const r=b.getBoundin
  b.style.transform=`translate(${(e.clientX-r.left-r.width/2)*.3}px,${(e.clientY-r.top-r.height/2)*.4}px)`});
  b.addEventListener('pointerleave',()=>b.style.transform='')});
 // ---- shared fx: confetti + toast ----
-const cf=$('#cf'),cg=cf.getContext('2d');let cp=[],cr=0;
+const cf=$('#cf'),cg=cf.getContext('2d');let cp=[],cr=0;cf.style.display='none';
 function cfit(){const d=Math.min(PERF.dpr,2);cf.width=innerWidth*d;cf.height=innerHeight*d;cg.setTransform(d,0,0,d,0,0)}
 cfit();addEventListener('resize',cfit);
 function burst(x,y,n,cols,sp){cols=cols||['#b3120b','#0b4fb3','#111111','#e69f00'];sp=sp||9;if(RM)n=Math.min(n,8);
  for(let i=0;i<n;i++){const a=Math.random()*6.283,v=2+Math.random()*sp;cp.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-3,l:60+Math.random()*40,m:100,c:cols[i%cols.length],s:4+Math.random()*5,r:Math.random()*6,vr:(Math.random()-.5)*.4})}
- if(!cr)cr=requestAnimationFrame(cfLoop)}
+ if(!cr){cf.style.display='block';cr=requestAnimationFrame(cfLoop)}}
 function cfLoop(){cg.clearRect(0,0,innerWidth,innerHeight);
  for(const p of cp){p.x+=p.vx;p.y+=p.vy;p.vy+=.28;p.vx*=.98;p.r+=p.vr;p.l--;cg.globalAlpha=Math.max(p.l/p.m,0);cg.fillStyle=p.c;cg.save();cg.translate(p.x,p.y);cg.rotate(p.r);cg.fillRect(-p.s/2,-p.s/4,p.s,p.s/2);cg.restore()}
- cp=cp.filter(p=>p.l>0);cg.globalAlpha=1;cr=cp.length?requestAnimationFrame(cfLoop):0}
+ cp=cp.filter(p=>p.l>0);cg.globalAlpha=1;cr=cp.length?requestAnimationFrame(cfLoop):0;if(!cr)cf.style.display='none'}
 const tt=$('#toast');let tto;
 function toast(h,sub){tt.innerHTML=`<b>★ ${h}</b><span>${sub||''}</span>`;tt.classList.add('on');clearTimeout(tto);tto=setTimeout(()=>tt.classList.remove('on'),4300)}
 
@@ -1085,7 +1106,7 @@ function toast(h,sub){tt.innerHTML=`<b>★ ${h}</b><span>${sub||''}</span>`;tt.c
 // ---- cursor trails: a different tiny animation on every page (mouse only, off for reduced motion) ----
 (()=>{
  if(!matchMedia('(hover:hover) and (pointer:fine)').matches||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
- const cv=document.createElement('canvas');cv.id='trail';cv.setAttribute('aria-hidden','true');document.body.appendChild(cv);
+ const cv=document.createElement('canvas');cv.id='trail';cv.setAttribute('aria-hidden','true');cv.style.display='none';document.body.appendChild(cv);
  const g=cv.getContext('2d');let W=0,H=0;
  function fit(){const d=Math.min(PERF.dpr,2);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
  fit();addEventListener('resize',fit);
@@ -1093,11 +1114,11 @@ function toast(h,sub){tt.innerHTML=`<b>★ ${h}</b><span>${sub||''}</span>`;tt.c
  const STEP={ink:5,onion:34,key:42,ripple:64,frame:38},LIFE={ink:30,onion:40,key:48,ripple:52,frame:46};
  const mode=()=>document.querySelector('.rl.on')?null:document.querySelector('.du.on,.pr.on')?'frame':({home:'ink',about:'onion',work:'key',contact:'ripple'}[document.body.dataset.view]||'ink');
  addEventListener('pointermove',e=>{
-  if(e.pointerType!=='mouse')return;const m=mode();if(!m){lx=-1;return}
+  if(e.pointerType!=='mouse'||PERF.lo)return;const m=mode();if(!m){lx=-1;return}
   const x=e.clientX,y=e.clientY;if(lx<0){lx=x;ly=y}
   acc+=Math.hypot(x-lx,y-ly);
   if(acc>=STEP[m]){acc=0;n++;P.push({m,x,y,px:lx,py:ly,t:0,L:LIFE[m],c:n%2?RED:BLUE,r:(Math.random()-.5)*.7})}
-  lx=x;ly=y;if(!run){run=true;requestAnimationFrame(loop)}});
+  lx=x;ly=y;if(!run){run=true;cv.style.display='block';requestAnimationFrame(loop)}});
  addEventListener('pointerleave',()=>{lx=-1});
  function loop(){
   g.clearRect(0,0,W,H);
@@ -1116,7 +1137,7 @@ function toast(h,sub){tt.innerHTML=`<b>★ ${h}</b><span>${sub||''}</span>`;tt.c
     g.save();g.translate(o.x,o.y-a*6);g.rotate(o.r);g.strokeStyle=`rgba(${o.c},${.55*f})`;g.fillStyle=`rgba(${INK},${.4*f})`;g.lineWidth=1.3;
     g.strokeRect(-9,-6.5,18,13);g.fillRect(-6.5,-4.8,2,1.8);g.fillRect(4.5,-4.8,2,1.8);g.fillRect(-6.5,3,2,1.8);g.fillRect(4.5,3,2,1.8);g.restore()}
   }
-  if(P.length)requestAnimationFrame(loop);else run=false}
+  if(P.length)requestAnimationFrame(loop);else{run=false;g.clearRect(0,0,W,H);cv.style.display='none'}}
 })();
 // placeholder links shouldn't jump to the top
 document.addEventListener('click',e=>{const a=e.target.closest('a[href="#"]');if(a)e.preventDefault()});
@@ -1165,8 +1186,8 @@ document.addEventListener('click',e=>{const a=e.target.closest('a[href="#"]');if
  st.addEventListener('pointermove',e=>{const r=st.getBoundingClientRect();tx=((e.clientX-r.left)/r.width-.5)*2;ty=((e.clientY-r.top)/r.height-.5)*2;lx=e.clientX;ly=e.clientY});
  st.addEventListener('pointerleave',()=>{tx=ty=0;lx=ly=null});
  addEventListener('resize',()=>{dots=null});
- (function loop(){
-  if(vis){const r=st.getBoundingClientRect();
+ let hfr=0;(function loop(){
+  if(vis&&!(PERF.lo&&(hfr++&1))){const r=st.getBoundingClientRect();
    if(!RM){sx+=(tx-sx)*.06;sy+=(ty-sy)*.06;sp+=(clp((r.top+r.height/2-innerHeight/2)/innerHeight,-1,1)-sp)*.08;
    st.style.setProperty('--sx',sx.toFixed(3));st.style.setProperty('--sy',sy.toFixed(3));st.style.setProperty('--sp',sp.toFixed(3));}
    if(photo){const pr=photo.getBoundingClientRect(),w=pr.width;let tg=0;
@@ -1239,7 +1260,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('a[href="#"]');if
   if(!opened.has(i))setTimeout(()=>{opened.add(i);layout();count()},170);
  }
  // beam from the bottom of the screen to the click
- const bm=$('#bm'),bg=bm.getContext('2d'),beams=[];let bRun=false;
+ const bm=$('#bm'),bg=bm.getContext('2d'),beams=[];let bRun=false;bm.style.display='none';
  function bfit(){const d=Math.min(PERF.dpr,2);bm.width=innerWidth*d;bm.height=innerHeight*d;bg.setTransform(d,0,0,d,0,0)}
  bfit();addEventListener('resize',bfit);
  function bstep(){
@@ -1251,8 +1272,8 @@ document.addEventListener('click',e=>{const a=e.target.closest('a[href="#"]');if
    bg.lineCap='round';bg.shadowColor='#b3120b';bg.shadowBlur=14;bg.strokeStyle='rgba(17,17,17,.95)';bg.lineWidth=3;
    bg.beginPath();bg.moveTo(tx,ty);bg.lineTo(hx,hy);bg.stroke();
    bg.shadowBlur=0;bg.strokeStyle='rgba(179,18,11,.55)';bg.lineWidth=7;bg.beginPath();bg.moveTo(tx,ty);bg.lineTo(hx,hy);bg.stroke()}
-  if(beams.length)requestAnimationFrame(bstep);else{bRun=false;bg.clearRect(0,0,innerWidth,innerHeight)}}
- function beam(x,y,cb){beams.push({x0:innerWidth/2,y0:innerHeight+10,x1:x,y1:y,t:0,cb});if(!bRun){bRun=true;requestAnimationFrame(bstep)}}
+  if(beams.length)requestAnimationFrame(bstep);else{bRun=false;bg.clearRect(0,0,innerWidth,innerHeight);bm.style.display='none'}}
+ function beam(x,y,cb){beams.push({x0:innerWidth/2,y0:innerHeight+10,x1:x,y1:y,t:0,cb});if(!bRun){bRun=true;bm.style.display='block';requestAnimationFrame(bstep)}}
  window.fxBeam=beam;
  // every time the About page opens: cards sit in a stack, fan out into the arc, and each one flips as it lands
  let seq=0,dio=null;
@@ -1508,7 +1529,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('a[href="#"]');if
   dg.globalAlpha=1}
  let cl=performance.now();
  function cloop(now){if(!theme){crun=false;return}requestAnimationFrame(cloop);const dtm=Math.min(50,now-cl);cl=now;
-  const W=innerWidth,H=innerHeight;dg.clearRect(0,0,W,H);
+  const W=innerWidth,H=innerHeight;const idle=!TP.length&&!RB.length&&!SEG.length&&!TX.length;if(!idle||cloop.dirty){dg.clearRect(0,0,W,H);cloop.dirty=!idle}
   // cursor itself: tilts with speed, squishes on click
   squish*=.82;const rot=hot[0]===.5?Math.max(-22,Math.min(22,vx*1.6)):Math.max(-10,Math.min(10,vx*.6));vx*=.9;
   dc.style.transform=`translate(${(cX-dc.offsetWidth*hot[0]).toFixed(1)}px,${(cY-dc.offsetHeight*hot[1]).toFixed(1)}px) rotate(${rot.toFixed(1)}deg) scale(${(1-squish*.18).toFixed(3)})`;
@@ -1631,9 +1652,9 @@ document.addEventListener('click',e=>{const a=e.target.closest('a[href="#"]');if
 })();
 // particle field reacting to mouse
 const cv=$('#bg'),g=cv.getContext('2d');let W,H,P=[];
-function rs(){W=cv.width=innerWidth;H=cv.height=innerHeight;P=Array.from({length:Math.min(PERF.lo?20:PERF.hi?55:34,W/24|0)},()=>({x:Math.random()*W,y:Math.random()*H,vx:(Math.random()-.5)*.4,vy:(Math.random()-.5)*.4}))}
+function rs(){const d=Math.min(1,PERF.dpr);W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0);P=Array.from({length:Math.min(PERF.lo?20:PERF.hi?55:34,W/24|0)},()=>({x:Math.random()*W,y:Math.random()*H,vx:(Math.random()-.5)*.4,vy:(Math.random()-.5)*.4}))}
 addEventListener('resize',rs);rs();
-let dfr=0;function draw(){if(document.hidden||document.body.classList.contains('lyr')||(PERF.lo&&(dfr++&1))){requestAnimationFrame(draw);return}cx+=(mx-cx)*.2;cy+=(my-cy)*.2;cur.style.left=cx+'px';cur.style.top=cy+'px';
+let dfr=0;function draw(){cx+=(mx-cx)*.2;cy+=(my-cy)*.2;cur.style.left=cx+'px';cur.style.top=cy+'px';if(PERF.lo){if(cv.style.display!=='none')cv.style.display='none';requestAnimationFrame(draw);return}else if(cv.style.display==='none')cv.style.display='';if(document.hidden||document.body.classList.contains('lyr')||(!PERF.hi&&(dfr++&1))){requestAnimationFrame(draw);return}
  const acc='#111111';
  g.clearRect(0,0,W,H);g.fillStyle=g.strokeStyle=acc;
  for(const p of P){const dx=p.x-mx,dy=p.y-my,d=Math.hypot(dx,dy);if(d<140){p.x+=dx/d*1.6;p.y+=dy/d*1.6}
